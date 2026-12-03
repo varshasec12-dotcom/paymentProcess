@@ -1,6 +1,8 @@
 
 # PayFlow – Payment Processing Backend
 
+[![CI](https://github.com/varshasec12-dotcom/paymentProcess/actions/workflows/ci.yml/badge.svg)](https://github.com/varshasec12-dotcom/paymentProcess/actions/workflows/ci.yml)
+
 A backend application built with Java 21 and Spring Boot to implement basic financial operations, REST API development, database integration, containerization, and cloud deployment.
 
 ## Overview

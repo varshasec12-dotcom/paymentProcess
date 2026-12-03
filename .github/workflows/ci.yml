@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push to the same branch cancels the run that is still going
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # Integration tests need a real PostgreSQL (see src/test/resources/application-test.properties).
+    # This database exists only for the duration of the run; the credentials are not secrets.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: payments_test
+          POSTGRES_USER: payments
+          POSTGRES_PASSWORD: payments
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U payments -d payments_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build and run tests
+        run: mvn -B verify
+        env:
+          TEST_DB_URL: jdbc:postgresql://localhost:5432/payments_test
+          DB_USERNAME: payments
+          DB_PASSWORD: payments
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports
+          retention-days: 7
+
+      # Catches a broken Dockerfile; the image is not pushed anywhere
+      - name: Build Docker image
+        run: docker build -t payflow:ci .
