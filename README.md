@@ -58,6 +58,16 @@ Deployment involved:
 - Configuring environment-based database connectivity
 - Deploying and troubleshooting the application on EC2
 
+## Continuous Deployment
+
+After a pull request is merged and **PayFlow CI** passes on `main`, `.github/workflows/deploy.yml`:
+
+1. Builds the Docker image and pushes it to GitHub Container Registry, tagged with the commit SHA
+2. Sends `deploy/deploy.sh` to the EC2 server with AWS Systems Manager Run Command; it pulls the image and replaces the running container
+3. Checks the new version answers on HTTPS; if it doesn't within about 2 minutes, it rolls back to the previous container automatically
+
+SSH on the server stays restricted to the owner's IP; GitHub uses an IAM user whose only permission is sending SSM commands to this one instance. Database credentials and the TLS keystore stay on the server and are never stored in GitHub. A deploy can also be started by hand from the Actions tab.
+
 ## Learning Objectives
 
 This project provided hands-on experience with:
