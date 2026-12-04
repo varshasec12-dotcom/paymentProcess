@@ -16,6 +16,7 @@ WORKDIR /app
 
 COPY --from=build /app/target/*.jar app.jar
 
-EXPOSE 8080
+# HTTPS; 8080 only redirects to it
+EXPOSE 8443 8080
 
 ENTRYPOINT ["java", "-jar", "app.jar"]
