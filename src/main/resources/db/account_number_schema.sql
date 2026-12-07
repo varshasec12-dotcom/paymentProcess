@@ -4,4 +4,4 @@
 -- =========================================================
 
 -- Source of new 12-digit account numbers; each value is handed out only once
-CREATE SEQUENCE account_number_seq START WITH 100000000000 MINVALUE 100000000000 MAXVALUE 999999999999;
+CREATE SEQUENCE account_number_seq START WITH 100000000001 MINVALUE 100000000001 MAXVALUE 999999999999;
