@@ -56,6 +56,14 @@ The API is documented with OpenAPI 3 (springdoc-openapi):
 The docs are **off by default** so production doesn't publish a map of the API. Turn them on with the
 environment variable `API_DOCS_ENABLED=true` (for example when running locally); leave it unset on the server.
 
+**All endpoints**
+
+![Swagger UI listing the PayFlow API endpoints by group: accounts, authentication, customers, me and transactions](docs/images/swagger-overview.png)
+
+**One endpoint in detail: transfer between accounts**
+
+![Swagger UI showing the transfer endpoint with its description, example request body and responses](docs/images/swagger-transfer.png)
+
 To try requests from Swagger UI: log in (`POST /api/auth/login` or `/login.html`), call `GET /api/auth/csrf`,
 then click **Authorize** and paste the token into **csrfToken**. Reading the docs needs no login;
 calling the API still follows the normal security rules.
