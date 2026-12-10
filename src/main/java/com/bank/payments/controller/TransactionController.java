@@ -5,6 +5,8 @@ import com.bank.payments.model.Transaction;
 import com.bank.payments.security.CustomerPrincipal;
 import com.bank.payments.service.AccountService;
 import com.bank.payments.service.TransactionService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 @RestController
+@Tag(name = "Transactions", description = "Transaction history")
 @RequestMapping("/api/transactions")
 public class TransactionController {
 
@@ -25,6 +28,7 @@ public class TransactionController {
         this.accountService = accountService;
     }
 
+    @Operation(summary = "Get an account's transactions", description = "Full history, for the customer's own account (or any account for bank staff).")
     @GetMapping("/account/{accountNumber}")
     public List<TransactionResponse> getTransactionsByAccount(@AuthenticationPrincipal CustomerPrincipal principal,
                                                               @PathVariable String accountNumber) {
@@ -32,6 +36,7 @@ public class TransactionController {
         return toResponses(transactionService.getTransactionsByAccount(accountNumber), accountNumber, principal);
     }
 
+    @Operation(summary = "Get a mini statement", description = "The 5 most recent transactions.")
     @GetMapping("/account/{accountNumber}/mini-statement")
     public List<TransactionResponse> getMiniStatement(@AuthenticationPrincipal CustomerPrincipal principal,
                                                       @PathVariable String accountNumber) {
