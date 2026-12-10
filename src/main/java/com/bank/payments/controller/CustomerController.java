@@ -9,6 +9,8 @@ import com.bank.payments.model.CustomerAuditLog;
 import com.bank.payments.security.CustomerPrincipal;
 import com.bank.payments.service.ContactChangeService;
 import com.bank.payments.service.CustomerService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
@@ -25,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 @RestController
+@Tag(name = "Customers", description = "Customer records, contact changes with OTP, and audit log")
 @RequestMapping("/api/customers")
 public class CustomerController {
 
@@ -37,6 +40,7 @@ public class CustomerController {
     }
 
     // ADMIN only (see SecurityConfig)
+    @Operation(summary = "Create a customer", description = "Bank staff (ADMIN) only. The customer then registers online to set a password.")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Customer addCustomer(@Valid @RequestBody CreateCustomerRequest request) {
@@ -46,11 +50,13 @@ public class CustomerController {
     }
 
     // ADMIN only (see SecurityConfig)
+    @Operation(summary = "List all customers", description = "Bank staff (ADMIN) only.")
     @GetMapping
     public List<Customer> getAllCustomers() {
         return customerService.getAllCustomers();
     }
 
+    @Operation(summary = "Get a customer", description = "Customers can only see themselves; bank staff can see anyone.")
     @GetMapping("/{customerId}")
     public Customer getCustomer(@AuthenticationPrincipal CustomerPrincipal principal,
                                 @PathVariable Long customerId) {
@@ -59,6 +65,7 @@ public class CustomerController {
     }
 
     // ADMIN only (see SecurityConfig)
+    @Operation(summary = "Delete a customer", description = "Bank staff (ADMIN) only.")
     @DeleteMapping("/{customerId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteCustomer(@PathVariable Long customerId) {
@@ -66,6 +73,7 @@ public class CustomerController {
     }
 
     // Only the customer themselves can change their email or phone, not even bank staff
+    @Operation(summary = "Start an email or phone change", description = "Only the customer themselves. Sends a one-time password (OTP) to confirm the change.")
     @PostMapping("/{customerId}/contact-change")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public ContactChangeResponse requestContactChange(@AuthenticationPrincipal CustomerPrincipal principal,
@@ -75,6 +83,7 @@ public class CustomerController {
         return contactChangeService.requestChange(customerId, request.contactType(), request.newValue());
     }
 
+    @Operation(summary = "Confirm a contact change with the OTP", description = "Starts a cooling period during which large transfers are blocked.")
     @PostMapping("/{customerId}/contact-change/{requestId}/verify")
     public Customer verifyContactChange(@AuthenticationPrincipal CustomerPrincipal principal,
                                         @PathVariable Long customerId, @PathVariable Long requestId,
@@ -83,6 +92,7 @@ public class CustomerController {
         return contactChangeService.verifyChange(customerId, requestId, request.otp());
     }
 
+    @Operation(summary = "Get a customer's audit log", description = "Changes made to the customer record, newest first.")
     @GetMapping("/{customerId}/audit-log")
     public List<CustomerAuditLog> getAuditLog(@AuthenticationPrincipal CustomerPrincipal principal,
                                               @PathVariable Long customerId) {
