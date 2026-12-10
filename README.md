@@ -14,6 +14,8 @@ PayFlow is a personal backend development project that simulates basic banking/p
 - Deposit operations
 - Withdrawal operations
 - Transaction processing and records
+- Ask questions about your statement in plain language (`POST /api/transactions/ask`, built with Spring AI;
+  needs `AI_API_KEY`, otherwise the endpoint returns 503; on the server, add it to `~/payflow.env`)
 - REST API development
 - Business validation
 - Database persistence
@@ -32,6 +34,8 @@ PayFlow is a personal backend development project that simulates basic banking/p
 | PostgreSQL | Relational database |
 | Docker | Application containerization |
 | AWS EC2 | Cloud deployment |
+| springdoc-openapi | API documentation (OpenAPI 3, Swagger UI) |
+| Spring AI | Plain-language questions about a statement |
 | Maven | Build management |
 
 ## Architecture
@@ -44,6 +48,20 @@ The application follows a layered backend architecture:
 - PostgreSQL – stores application data
 
 The application and database are containerized using Docker and deployed on AWS EC2.
+
+## API Documentation
+
+The API is documented with OpenAPI 3 (springdoc-openapi):
+
+- **Swagger UI:** `https://<host>:8443/swagger-ui.html`, interactive docs for every endpoint
+- **OpenAPI JSON:** `https://<host>:8443/v3/api-docs`, for Postman or code generators
+
+The docs are **off by default** so production doesn't publish a map of the API. Turn them on with the
+environment variable `API_DOCS_ENABLED=true` (for example when running locally); leave it unset on the server.
+
+To try requests from Swagger UI: log in (`POST /api/auth/login` or `/login.html`), call `GET /api/auth/csrf`,
+then click **Authorize** and paste the token into **csrfToken**. Reading the docs needs no login;
+calling the API still follows the normal security rules.
 
 ## Deployment
 

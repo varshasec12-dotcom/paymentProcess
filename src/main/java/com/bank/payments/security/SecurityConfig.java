@@ -33,6 +33,12 @@ public class SecurityConfig {
             "/css/**", "/js/**", "/favicon.ico", "/error"
     };
 
+    // API documentation (springdoc). Only describes the API; every call made from Swagger UI
+    // still goes through the rules below.
+    private static final String[] API_DOCS = {
+            "/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**"
+    };
+
     private final ObjectMapper objectMapper;
 
     public SecurityConfig(ObjectMapper objectMapper) {
@@ -57,6 +63,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // dashboard.html itself is public; the data it loads from /api/me requires login
                         .requestMatchers(PUBLIC_PAGES).permitAll()
+                        .requestMatchers(HttpMethod.GET, API_DOCS).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
                         // Bank-staff operations. Everything else needs a login, and the controllers
