@@ -584,6 +584,50 @@ a {
     font-size: 0.9rem;
 }
 
+/* Statement assistant on the Transactions screen */
+.ask {
+    padding: 16px;
+    margin-bottom: 20px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+
+.ask-row {
+    display: flex;
+    gap: 8px;
+}
+
+.ask-row input {
+    min-width: 0;
+}
+
+.ask-row .btn-primary {
+    width: auto;
+    padding: 10px 20px;
+}
+
+.ask-suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 10px 0 12px;
+}
+
+.ask .btn-small:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.ask .message {
+    margin-bottom: 8px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.ask .hint {
+    margin-bottom: 0;
+}
+
 .hero-amount,
 .account-balance {
     display: flex;

@@ -19,6 +19,7 @@ class OpenApiDocsTest extends IntegrationTest {
                 .andExpect(jsonPath("$.paths['/api/accounts/transfer'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/accounts/{accountNumber}/deposit'].post").exists())
                 .andExpect(jsonPath("$.paths['/api/auth/login'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/transactions/ask'].post").exists())
                 .andExpect(jsonPath("$.components.securitySchemes.sessionCookie.name").value("JSESSIONID"))
                 .andExpect(jsonPath("$.components.securitySchemes.csrfToken.name").value("X-CSRF-TOKEN"));
     }

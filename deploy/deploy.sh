@@ -25,6 +25,11 @@ for required in "$ENV_FILE" "$CERTS_DIR/keystore.p12"; do
     [ -e "$required" ] || { log "Missing $required on the server; nothing changed."; exit 1; }
 done
 
+# Optional: without it the app runs normally but POST /api/transactions/ask answers 503
+if ! grep -q '^AI_API_KEY=.' "$ENV_FILE"; then
+    log "Warning: AI_API_KEY is not set in $ENV_FILE; the statement assistant will be unavailable."
+fi
+
 if ! docker pull "$IMAGE"; then
     log "Could not pull $IMAGE; nothing changed. If it says 'denied', make the package public on GitHub."
     exit 1

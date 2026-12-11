@@ -78,6 +78,25 @@
                 <h2>Transaction history</h2>
                 <select id="historyAccountSelect" aria-label="Account"></select>
             </div>
+
+            <!-- Plain-language questions about the account selected above -->
+            <form class="ask" id="askForm" novalidate>
+                <label for="askQuestion">Ask about this account's statement</label>
+                <div class="ask-row">
+                    <input type="text" id="askQuestion" maxlength="500" autocomplete="off"
+                           placeholder="e.g. How much did I spend last week?" aria-describedby="askHint">
+                    <button type="submit" class="btn-primary" id="askSubmit">Ask</button>
+                </div>
+                <div class="ask-suggestions">
+                    <button type="button" class="btn-small" data-question="How much did I spend this month?">Spent this month</button>
+                    <button type="button" class="btn-small" data-question="What was my largest payment?">Largest payment</button>
+                    <button type="button" class="btn-small" data-question="How much money came in this month?">Money in this month</button>
+                </div>
+                <div id="askAnswer" class="message info" role="status" hidden></div>
+                <p class="hint" id="askHint">Answers are AI-generated from this account's 50 most recent transactions and
+                    can be wrong. Those transactions are sent to an AI service, with other account numbers masked.</p>
+            </form>
+
             <table class="tx-table">
                 <thead>
                 <tr>

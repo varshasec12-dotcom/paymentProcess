@@ -14,6 +14,8 @@ PayFlow is a personal backend development project that simulates basic banking/p
 - Deposit operations
 - Withdrawal operations
 - Transaction processing and records
+- Ask questions about your statement in plain language (`POST /api/transactions/ask`, built with Spring AI;
+  needs `AI_API_KEY`, otherwise the endpoint returns 503; on the server, add it to `~/payflow.env`)
 - REST API development
 - Business validation
 - Database persistence
@@ -33,6 +35,7 @@ PayFlow is a personal backend development project that simulates basic banking/p
 | Docker | Application containerization |
 | AWS EC2 | Cloud deployment |
 | springdoc-openapi | API documentation (OpenAPI 3, Swagger UI) |
+| Spring AI | Plain-language questions about a statement |
 | Maven | Build management |
 
 ## Architecture
