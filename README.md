@@ -72,15 +72,30 @@ calling the API still follows the normal security rules.
 
 ## Ask PayFlow (AI assistant)
 
-`POST /api/assistant/ask` answers a logged-in customer's questions about their own accounts: balances,
-transactions, spending and transfer limits. For example, "How much did I spend last month?"
+The **Ask PayFlow** page (`/assistant.html`, in the dashboard menu) and `POST /api/assistant/ask` answer a
+logged-in customer's questions:
+
+- **Their accounts:** balances, transactions, spending and transfer limits ("How much did I spend last month?")
+- **Insights:** comparing two months, and transfers that repeat, like rent ("Compare this month with last month")
+- **Security activity:** email or phone changes in the last 12 months (type and date only), changes waiting to be
+  confirmed, and the cooling period
+- **How the app works:** from `src/main/resources/assistant/help.md`, with the limits filled in from
+  `application.properties` so help always matches the real rules ("How does the daily limit work?")
 
 **Privacy and safety**
 
 - The AI can only look things up through a few read-only tools. It cannot move money or change anything.
 - The tools only read the logged-in customer's accounts. They never return names, emails, phone numbers,
-  passwords or OTPs, and account numbers are masked to the last 4 digits.
-- The question itself is sent to the AI service as typed, so customers should not put personal details in it.
+  passwords or OTPs.
+- **No digit of any account number is sent to the AI service.** The customer's own accounts are named by type
+  ("your Savings account"; a customer has at most one of each type). Other parties become "Payee 1", "Payee 2",
+  ... labels that exist only for one question, so nothing can be linked across questions. The numbers behind the
+  labels stay on the server, and the answer shows each payee as the masked number from the dashboard
+  ("account ••7788").
+- Account numbers typed into the question are replaced before it is sent: the last 4 digits of the customer's own
+  account become its type, those of an account they have used become its payee label, and a full 12-digit number
+  is always removed. Other text, amounts and dates are sent as typed, so customers should not put personal
+  details in their question.
 - Questions, tool results and answers are never logged.
 - Limits: 10 questions per customer per hour, and 500 per day for the whole app.
 
@@ -92,13 +107,14 @@ transactions, spending and transfer limits. For example, "How much did I spend l
 | `service` | Answers one question: limits, instructions for the model, calling it |
 | `tools` | What the model can look up |
 | `data` | The only package that reads banking data; returns only safe fields |
+| `help` | The help text and a simple keyword search over it |
 | `config`, `exception` | Settings, and the 429 and 503 errors |
 
 **Run it free on your own computer**
 
 1. Install [Ollama](https://ollama.com) and run `ollama pull llama3.2`
 2. Start the app with `AI_CHAT_PROVIDER=ollama` and `API_DOCS_ENABLED=true`
-3. Log in and try `POST /api/assistant/ask` in Swagger UI, or the question box on the Transactions page
+3. Log in and open **Ask PayFlow** in the menu, or try `POST /api/assistant/ask` in Swagger UI
 
 Small local models are slower and make more mistakes. To use the cloud model instead, leave
 `AI_CHAT_PROVIDER` unset and set `AI_API_KEY` (on the server, in `~/payflow.env`). Without a working model the

@@ -32,7 +32,7 @@ public class LimitTools {
     }
 
     private static String text(LimitsView l) {
-        return l.accountType() + " " + l.maskedNumber()
+        return ToolSupport.account(l.accountType())
                 + ": daily transfer limit " + ToolSupport.money(l.dailyLimit())
                 + ", transferred today " + ToolSupport.money(l.sentToday())
                 + ", remaining today " + ToolSupport.money(l.remainingToday())

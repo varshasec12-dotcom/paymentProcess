@@ -72,7 +72,8 @@
 
     window.addEventListener('popstate', () => showView(viewFromHash()));
 
-    document.querySelectorAll('.nav-link').forEach(link => {
+    // Only links to views on this page; Ask PayFlow is a separate page and opens normally
+    document.querySelectorAll('.nav-link[data-view]').forEach(link => {
         link.addEventListener('click', event => {
             event.preventDefault();
             navigate(link.dataset.view);
@@ -245,8 +246,6 @@
     }
 
     async function loadHistory() {
-        // The account or its transactions may have changed, so an earlier answer no longer applies
-        clearAnswer();
         const body = document.getElementById('historyBody');
         const empty = document.getElementById('historyEmpty');
         const accountNumber = document.getElementById('historyAccountSelect').value;
@@ -279,86 +278,6 @@
 
     document.getElementById('overviewAccountSelect').addEventListener('change', safely(loadRecent));
     document.getElementById('historyAccountSelect').addEventListener('change', safely(loadHistory));
-
-    // ---------- Statement assistant ----------
-
-    const askQuestion = document.getElementById('askQuestion');
-    const askSubmit = document.getElementById('askSubmit');
-    const askAnswer = document.getElementById('askAnswer');
-    const askSuggestions = document.querySelectorAll('[data-question]');
-
-    // Goes up whenever the answer is cleared, so a reply that arrives late is dropped
-    // instead of being shown under a different account
-    let askVersion = 0;
-
-    function clearAnswer() {
-        askVersion++;
-        Api.showMessage(askAnswer, '', 'info');
-    }
-
-    function setAsking(asking) {
-        askSubmit.disabled = asking;
-        askSuggestions.forEach(button => {
-            button.disabled = asking;
-        });
-    }
-
-    async function ask() {
-        if (askSubmit.disabled) {
-            return;
-        }
-        clearAnswer();
-        const version = askVersion;
-        const accountNumber = document.getElementById('historyAccountSelect').value;
-        const question = askQuestion.value.trim();
-        if (!accountNumber) {
-            Api.showMessage(askAnswer, 'Open an account first.', 'info');
-            return;
-        }
-        if (!question) {
-            Api.showMessage(askAnswer, 'Type a question first.', 'error');
-            askQuestion.focus();
-            return;
-        }
-
-        setAsking(true);
-        Api.showMessage(askAnswer, 'Checking your statement...', 'info');
-        let text;
-        let type = 'info';
-        try {
-            const response = await Api.post('/api/transactions/ask', { accountNumber, question });
-            if (response.status === 401) {
-                toLogin('expired');
-                return;
-            }
-            if (response.ok) {
-                text = (await response.json()).answer || 'No answer was returned. Please try again.';
-            } else {
-                text = await Api.errorMessage(response);
-                type = 'error';
-            }
-        } catch {
-            text = 'Could not reach the server. Please try again.';
-            type = 'error';
-        } finally {
-            setAsking(false);
-        }
-        if (version === askVersion) {
-            Api.showMessage(askAnswer, text, type);
-        }
-    }
-
-    document.getElementById('askForm').addEventListener('submit', event => {
-        event.preventDefault();
-        ask();
-    });
-
-    askSuggestions.forEach(button => {
-        button.addEventListener('click', () => {
-            askQuestion.value = button.dataset.question;
-            ask();
-        });
-    });
 
     // ---------- Actions dialog ----------
 

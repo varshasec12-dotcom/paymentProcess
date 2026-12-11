@@ -624,6 +624,10 @@ a {
     overflow-wrap: anywhere;
 }
 
+.ask .field select {
+    max-width: 320px;
+}
+
 .ask .hint {
     margin-bottom: 0;
 }

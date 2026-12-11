@@ -4,8 +4,15 @@ import com.bank.payments.IntegrationTest;
 import com.bank.payments.assistant.exception.AssistantRateLimitException;
 import com.bank.payments.assistant.exception.AssistantUnavailableException;
 import com.bank.payments.assistant.service.AssistantRateLimiter;
+import com.bank.payments.model.Account;
+import com.bank.payments.model.Customer;
+import com.bank.payments.model.Transaction.TransactionType;
+import com.bank.payments.repository.AccountRepository;
+import com.bank.payments.service.TransactionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -16,12 +23,18 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -37,11 +50,18 @@ class AssistantEndpointTest extends IntegrationTest {
     @MockitoBean
     private AssistantRateLimiter rateLimiter;
 
+    @Autowired
+    private AccountRepository accountRepository;
+
+    @Autowired
+    private TransactionService transactionService;
+
     private MockHttpSession session;
+    private Customer owner;
 
     @BeforeEach
     void logIn() throws Exception {
-        createCustomer("owner@example.com", "9876543210", PASSWORD);
+        owner = createCustomer("owner@example.com", "9876543210", PASSWORD);
         session = new MockHttpSession();
         mockMvc.perform(post("/api/auth/login").param("email", "owner@example.com").param("password", PASSWORD)
                         .session(session).with(csrf()))
@@ -61,6 +81,80 @@ class AssistantEndpointTest extends IntegrationTest {
         mockMvc.perform(ask("What is my balance?").session(session).with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.answer").value("You have no accounts."));
+    }
+
+    private MockHttpServletRequestBuilder ask(String question, String accountType) {
+        return post("/api/assistant/ask").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"question\": \"" + question + "\", \"accountType\": \"" + accountType + "\"}");
+    }
+
+    private void modelAnswers(String text) {
+        when(chatModel.call(any(Prompt.class))).thenReturn(
+                new ChatResponse(List.of(new Generation(new AssistantMessage(text)))));
+    }
+
+    private String sentToModel() {
+        ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
+        verify(chatModel).call(prompt.capture());
+        return prompt.getValue().getContents();
+    }
+
+    @Test
+    void chosenAccountIsPassedToTheModelByTypeOnly() throws Exception {
+        accountRepository.save(new Account(owner, "100000007391", "SAVINGS", new BigDecimal("10.00")));
+        modelAnswers("INR 10.00");
+
+        mockMvc.perform(ask("What is my balance?", "savings").session(session).with(csrf()))
+                .andExpect(status().isOk());
+
+        assertThat(sentToModel()).contains("chose their savings account", "accountType=SAVINGS")
+                .doesNotContain("100000007391", "7391");
+    }
+
+    @Test
+    void accountTypeTheCustomerDoesNotHaveCannotBeChosen() throws Exception {
+        Customer other = createCustomer("other@example.com", "9876543211", null);
+        accountRepository.save(new Account(other, "100000003846", "CURRENT", new BigDecimal("10.00")));
+
+        mockMvc.perform(ask("What is my balance?", "CURRENT").session(session).with(csrf()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("You don't have a current account."));
+        verify(chatModel, never()).call(any(Prompt.class));
+    }
+
+    @Test
+    void chosenAccountMustBeAnAccountType() throws Exception {
+        mockMvc.perform(ask("Hi", "100000007391").session(session).with(csrf()))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(ask("Hi", "CHECKING").session(session).with(csrf()))
+                .andExpect(status().isBadRequest());
+    }
+
+    // The whole round trip: digits typed in the question never reach the model, and the payee label in
+    // the model's answer comes back to the customer as the masked number they know
+    @Test
+    void noAccountDigitsReachTheModelAndPayeesComeBackMasked() throws Exception {
+        Account savings = accountRepository.save(
+                new Account(owner, "100000007391", "SAVINGS", new BigDecimal("1000.00")));
+        Customer other = createCustomer("other@example.com", "9876543211", null);
+        Account payee = accountRepository.save(new Account(other, "100000005173", "SAVINGS", BigDecimal.TEN));
+        transactionService.recordTransaction(savings, payee, new BigDecimal("250.00"), TransactionType.TRANSFER);
+        modelAnswers("Yes, you paid Payee 1. Payee 9 is unknown.");
+
+        String response = mockMvc.perform(ask("Did I pay account ending 5173 from 7391 or 100000005173?")
+                        .session(session).with(csrf()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        assertThat(response).contains("\"answer\":\"Yes, you paid account ••5173. Payee 9 is unknown.\"");
+
+        assertThat(sentToModel()).contains("Did I pay account ending Payee 1 from your Savings account or Payee 1?")
+                .doesNotContain("7391", "5173", "100000007391", "100000005173");
+    }
+
+    @Test
+    void askPayFlowPageLoadsWithoutLoginButItsAnswersNeedOne() throws Exception {
+        mockMvc.perform(get("/assistant.html")).andExpect(status().isOk());
     }
 
     @Test

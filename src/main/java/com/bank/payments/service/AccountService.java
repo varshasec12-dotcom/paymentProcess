@@ -194,9 +194,13 @@ public class AccountService {
                 coolingPeriodEnd(account), coolingPeriodLimit);
     }
 
-    // When the cooling period after a contact change ends, or null if none is active
     private LocalDateTime coolingPeriodEnd(Account account) {
-        LocalDateTime changedAt = account.getCustomer().getContactChangedAt();
+        return getCoolingPeriodEnd(account.getCustomer());
+    }
+
+    // Read-only. When the cooling period after a contact change ends, or null if none is active.
+    public LocalDateTime getCoolingPeriodEnd(Customer customer) {
+        LocalDateTime changedAt = customer.getContactChangedAt();
         if (changedAt == null) {
             return null;
         }

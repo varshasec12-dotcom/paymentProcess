@@ -92,8 +92,8 @@ class TransactionAskTest extends IntegrationTest {
         ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
         verify(chatModel).call(prompt.capture());
         String sent = prompt.getValue().getContents();
-        assertThat(sent).contains("account ending in 0001: How much did I send this month?");
-        assertThat(sent).doesNotContain(ownAccount.getAccountNumber(), otherAccount.getAccountNumber());
+        assertThat(sent).contains("About my Savings account: How much did I send this month?");
+        assertThat(sent).doesNotContain(ownAccount.getAccountNumber(), otherAccount.getAccountNumber(), "0001", "0002");
     }
 
     @Test
