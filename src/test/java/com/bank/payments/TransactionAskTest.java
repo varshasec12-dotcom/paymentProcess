@@ -84,7 +84,7 @@ class TransactionAskTest extends IntegrationTest {
     }
 
     @Test
-    void answersFromOwnStatementWithCounterpartyMasked() throws Exception {
+    void answersAboutOwnAccountWithoutSendingItsFullNumber() throws Exception {
         ask(ownAccount.getAccountNumber(), "How much did I send this month?")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.answer").value("You sent 250.00 INR."));
@@ -92,8 +92,8 @@ class TransactionAskTest extends IntegrationTest {
         ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
         verify(chatModel).call(prompt.capture());
         String sent = prompt.getValue().getContents();
-        assertThat(sent).contains("How much did I send this month?", "TRANSFER | DEBIT | 250.00");
-        assertThat(sent).doesNotContain(otherAccount.getAccountNumber());
+        assertThat(sent).contains("account ending in 0001: How much did I send this month?");
+        assertThat(sent).doesNotContain(ownAccount.getAccountNumber(), otherAccount.getAccountNumber());
     }
 
     @Test

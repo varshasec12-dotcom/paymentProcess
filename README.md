@@ -14,8 +14,7 @@ PayFlow is a personal backend development project that simulates basic banking/p
 - Deposit operations
 - Withdrawal operations
 - Transaction processing and records
-- Ask questions about your statement in plain language (`POST /api/transactions/ask`, built with Spring AI;
-  needs `AI_API_KEY`, otherwise the endpoint returns 503; on the server, add it to `~/payflow.env`)
+- Ask questions about your accounts in plain language (see [Ask PayFlow](#ask-payflow-ai-assistant))
 - REST API development
 - Business validation
 - Database persistence
@@ -35,7 +34,7 @@ PayFlow is a personal backend development project that simulates basic banking/p
 | Docker | Application containerization |
 | AWS EC2 | Cloud deployment |
 | springdoc-openapi | API documentation (OpenAPI 3, Swagger UI) |
-| Spring AI | Plain-language questions about a statement |
+| Spring AI | Plain-language questions about your accounts |
 | Maven | Build management |
 
 ## Architecture
@@ -70,6 +69,40 @@ environment variable `API_DOCS_ENABLED=true` (for example when running locally);
 To try requests from Swagger UI: log in (`POST /api/auth/login` or `/login.html`), call `GET /api/auth/csrf`,
 then click **Authorize** and paste the token into **csrfToken**. Reading the docs needs no login;
 calling the API still follows the normal security rules.
+
+## Ask PayFlow (AI assistant)
+
+`POST /api/assistant/ask` answers a logged-in customer's questions about their own accounts: balances,
+transactions, spending and transfer limits. For example, "How much did I spend last month?"
+
+**Privacy and safety**
+
+- The AI can only look things up through a few read-only tools. It cannot move money or change anything.
+- The tools only read the logged-in customer's accounts. They never return names, emails, phone numbers,
+  passwords or OTPs, and account numbers are masked to the last 4 digits.
+- The question itself is sent to the AI service as typed, so customers should not put personal details in it.
+- Questions, tool results and answers are never logged.
+- Limits: 10 questions per customer per hour, and 500 per day for the whole app.
+
+**Code** (`com.bank.payments.assistant`; `AssistantArchitectureTest` checks that the packages stay separate)
+
+| Package | What it does |
+|---|---|
+| `api` | The endpoints |
+| `service` | Answers one question: limits, instructions for the model, calling it |
+| `tools` | What the model can look up |
+| `data` | The only package that reads banking data; returns only safe fields |
+| `config`, `exception` | Settings, and the 429 and 503 errors |
+
+**Run it free on your own computer**
+
+1. Install [Ollama](https://ollama.com) and run `ollama pull llama3.2`
+2. Start the app with `AI_CHAT_PROVIDER=ollama` and `API_DOCS_ENABLED=true`
+3. Log in and try `POST /api/assistant/ask` in Swagger UI, or the question box on the Transactions page
+
+Small local models are slower and make more mistakes. To use the cloud model instead, leave
+`AI_CHAT_PROVIDER` unset and set `AI_API_KEY` (on the server, in `~/payflow.env`). Without a working model the
+endpoint answers 503 and everything else works normally.
 
 ## Deployment
 
