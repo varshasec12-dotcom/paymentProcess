@@ -29,7 +29,7 @@ public class SecurityConfig {
     private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
 
     private static final String[] PUBLIC_PAGES = {
-            "/", "/index.html", "/login.html", "/register.html", "/dashboard.html",
+            "/", "/index.html", "/login.html", "/register.html", "/dashboard.html", "/assistant.html",
             "/css/**", "/js/**", "/favicon.ico", "/error"
     };
 
@@ -61,7 +61,7 @@ public class SecurityConfig {
                 .portMapper(ports -> ports.http(httpPort).mapsTo(httpsPort))
                 .requiresChannel(channel -> channel.anyRequest().requiresSecure())
                 .authorizeHttpRequests(auth -> auth
-                        // dashboard.html itself is public; the data it loads from /api/me requires login
+                        // dashboard.html and assistant.html are public; the data they load requires login
                         .requestMatchers(PUBLIC_PAGES).permitAll()
                         .requestMatchers(HttpMethod.GET, API_DOCS).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()

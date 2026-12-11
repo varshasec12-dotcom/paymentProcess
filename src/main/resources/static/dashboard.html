@@ -15,6 +15,7 @@
         <a href="#accounts" class="nav-link" data-view="accounts">Accounts</a>
         <a href="#transactions" class="nav-link" data-view="transactions">Transactions</a>
         <a href="#profile" class="nav-link" data-view="profile">Profile</a>
+        <a href="/assistant.html" class="nav-link">Ask PayFlow</a>
     </nav>
     <button type="button" class="btn-logout" id="logoutButton">Log out</button>
 </aside>
@@ -78,25 +79,6 @@
                 <h2>Transaction history</h2>
                 <select id="historyAccountSelect" aria-label="Account"></select>
             </div>
-
-            <!-- Plain-language questions about the account selected above -->
-            <form class="ask" id="askForm" novalidate>
-                <label for="askQuestion">Ask about this account's statement</label>
-                <div class="ask-row">
-                    <input type="text" id="askQuestion" maxlength="500" autocomplete="off"
-                           placeholder="e.g. How much did I spend last week?" aria-describedby="askHint">
-                    <button type="submit" class="btn-primary" id="askSubmit">Ask</button>
-                </div>
-                <div class="ask-suggestions">
-                    <button type="button" class="btn-small" data-question="How much did I spend this month?">Spent this month</button>
-                    <button type="button" class="btn-small" data-question="What was my largest payment?">Largest payment</button>
-                    <button type="button" class="btn-small" data-question="How much money did I receive this month?">Received this month</button>
-                </div>
-                <div id="askAnswer" class="message info" role="status" hidden></div>
-                <p class="hint" id="askHint">Answers are written by AI. Please check important numbers against your
-                    transaction list. Never enter passwords or personal details here.</p>
-            </form>
-
             <table class="tx-table">
                 <thead>
                 <tr>

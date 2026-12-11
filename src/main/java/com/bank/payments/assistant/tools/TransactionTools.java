@@ -28,12 +28,13 @@ public class TransactionTools {
         this.data = data;
     }
 
-    @Tool(description = "List the customer's transactions between two dates, newest first. "
-            + "For totals use getSpendingSummary instead of adding these up.")
+    @Tool(description = "List the customer's transactions between two dates, newest first. Other parties are "
+            + "shown as Payee 1, Payee 2, ... For totals use getSpendingSummary instead of adding these up.")
     public String getTransactions(
             @ToolParam(description = "First day, like 2026-01-01") String fromDate,
             @ToolParam(description = "Last day, like 2026-01-31, at most 92 days after fromDate") String toDate,
-            @ToolParam(required = false, description = "Last 4 digits of one account; omit for all") String accountLast4,
+            @ToolParam(required = false, description = "SAVINGS, CURRENT or SALARY; omit for all accounts")
+            String accountType,
             @ToolParam(required = false, description = "DEPOSIT, WITHDRAW or TRANSFER; omit for all") String type,
             @ToolParam(required = false, description = "How many to return, 1 to 50, default 20") Integer limit,
             ToolContext context) {
@@ -42,25 +43,28 @@ public class TransactionTools {
             LocalDate to = ToolSupport.date("toDate", toDate);
             ToolSupport.checkRange(from, to, MAX_RANGE_DAYS);
             int max = limit == null ? DEFAULT_LIMIT : limit;
-            if (max < 1 || max > MAX_LIMIT) {
-                throw new IllegalArgumentException("limit must be between 1 and " + MAX_LIMIT + ".");
-            }
+            ToolSupport.require(max >= 1 && max <= MAX_LIMIT, "limit must be between 1 and " + MAX_LIMIT + ".");
             return list(data.getTransactions(ToolSupport.customerId(context), new TransactionFilter(
-                    ToolSupport.last4(accountLast4), from, to, ToolSupport.type(type), null)), max);
+                    ToolSupport.accountType(accountType), from, to, ToolSupport.type(type), null, null),
+                    ToolSupport.payeeLabels(context)), max);
         });
     }
 
-    @Tool(description = "Find specific transactions by day and/or exact amount, with their status")
+    @Tool(description = "Find specific transactions by day, exact amount and/or payee, with their status")
     public String findTransactions(
             @ToolParam(required = false, description = "The day, like 2026-01-31") String onDate,
             @ToolParam(required = false, description = "The exact amount, like 250.50") String amount,
-            @ToolParam(required = false, description = "Last 4 digits of one account; omit for all") String accountLast4,
+            @ToolParam(required = false, description = "SAVINGS, CURRENT or SALARY; omit for all accounts")
+            String accountType,
+            @ToolParam(required = false, description = "A payee label from an earlier tool result, like Payee 2")
+            String payee,
             ToolContext context) {
         return ToolSupport.run("findTransactions", () -> {
             LocalDate day = ToolSupport.date("onDate", onDate);
             List<TransactionView> found = data.getTransactions(ToolSupport.customerId(context),
-                    new TransactionFilter(ToolSupport.last4(accountLast4), day, day, null,
-                            ToolSupport.amount(amount)));
+                    new TransactionFilter(ToolSupport.accountType(accountType), day, day, null,
+                            ToolSupport.amount(amount), ToolSupport.payee(payee)),
+                    ToolSupport.payeeLabels(context));
             return list(found, MAX_FOUND) + explanation(found.stream().limit(MAX_FOUND).toList());
         });
     }
@@ -75,11 +79,12 @@ public class TransactionTools {
                 : lines;
     }
 
+    // e.g. "2026-12-09 10:15 | Savings account | TRANSFER | money out INR 2500.00 | to Payee 1 | SUCCESS"
     static String line(TransactionView t) {
         boolean out = "DEBIT".equals(t.direction());
-        String counterparty = t.maskedCounterparty() == null ? ""
-                : (out ? " | to " : " | from ") + t.maskedCounterparty();
-        return t.time().format(TIME) + " | account " + t.maskedAccount() + " | " + t.type() + " | "
+        String counterparty = t.counterpartyLabel() == null ? ""
+                : (out ? " | to " : " | from ") + t.counterpartyLabel();
+        return t.time().format(TIME) + " | " + ToolSupport.account(t.accountType()) + " | " + t.type() + " | "
                 + (out ? "money out " : "money in ") + ToolSupport.money(t.amount()) + counterparty
                 + " | " + t.status();
     }

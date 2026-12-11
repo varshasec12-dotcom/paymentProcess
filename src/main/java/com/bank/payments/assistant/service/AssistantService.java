@@ -1,8 +1,11 @@
 package com.bank.payments.assistant.service;
 
+import com.bank.payments.assistant.data.PayeeLabels;
 import com.bank.payments.assistant.exception.AssistantUnavailableException;
 import com.bank.payments.assistant.tools.AccountTools;
+import com.bank.payments.assistant.tools.HelpTools;
 import com.bank.payments.assistant.tools.LimitTools;
+import com.bank.payments.assistant.tools.SecurityActivityTools;
 import com.bank.payments.assistant.tools.SpendingTools;
 import com.bank.payments.assistant.tools.TransactionTools;
 import com.bank.payments.exception.AccountNotFoundException;
@@ -13,10 +16,12 @@ import org.springframework.ai.retry.NonTransientAiException;
 import org.springframework.ai.retry.TransientAiException;
 import org.springframework.stereotype.Service;
 
+import java.util.Locale;
 import java.util.Map;
 
-// Answers one question: checks the limits, then lets the model look up what it needs through the
-// read-only tools. Never logs the question, what the tools returned or the answer.
+// Answers one question: checks the limits, removes account digits from the question, lets the model
+// look up what it needs through the read-only tools, then puts the payee labels back as masked numbers.
+// The model never sees a digit of any account number. Never logs the question, tool results or answer.
 @Service
 public class AssistantService {
 
@@ -25,31 +30,43 @@ public class AssistantService {
     private final ChatClient chatClient;
     private final AssistantRateLimiter rateLimiter;
     private final AccountTools accountTools;
-    private final TransactionTools transactionTools;
-    private final SpendingTools spendingTools;
-    private final LimitTools limitTools;
+    // Everything the model may call. All read-only.
+    private final Object[] tools;
 
     public AssistantService(ChatClient assistantChatClient, AssistantRateLimiter rateLimiter,
                             AccountTools accountTools, TransactionTools transactionTools,
-                            SpendingTools spendingTools, LimitTools limitTools) {
+                            SpendingTools spendingTools, LimitTools limitTools,
+                            SecurityActivityTools securityActivityTools, HelpTools helpTools) {
         this.chatClient = assistantChatClient;
         this.rateLimiter = rateLimiter;
         this.accountTools = accountTools;
-        this.transactionTools = transactionTools;
-        this.spendingTools = spendingTools;
-        this.limitTools = limitTools;
+        this.tools = new Object[] {accountTools, transactionTools, spendingTools, limitTools,
+                securityActivityTools, helpTools};
     }
 
     // About all of the customer's accounts
     public String ask(Long customerId, String question) {
+        return ask(customerId, question, null);
+    }
+
+    // accountType: the account the customer chose on the page (SAVINGS, CURRENT or SALARY), or null for all
+    public String ask(Long customerId, String question, String accountType) {
+        String type = accountType == null ? null : accountType.toUpperCase(Locale.ROOT);
+        if (type != null && !accountTools.hasAccountType(customerId, type)) {
+            throw new AccountNotFoundException("You don't have a " + type.toLowerCase(Locale.ROOT) + " account.");
+        }
         rateLimiter.acquire(customerId);
         long start = System.nanoTime();
         try {
+            // New labels for every question, so nothing can be linked across questions
+            PayeeLabels labels = new PayeeLabels();
+            String safeQuestion = accountTools.removeAccountDigits(customerId, question, labels);
             String answer = chatClient.prompt()
-                    .system(SystemPrompt.forToday())
-                    .user(question)
-                    .tools(accountTools, transactionTools, spendingTools, limitTools)
-                    .toolContext(Map.of(AccountTools.CUSTOMER_ID, customerId))
+                    .system(SystemPrompt.forToday(type))
+                    .user(safeQuestion)
+                    .tools(tools)
+                    // Stays on the server: Spring AI never sends the ToolContext to the model
+                    .toolContext(Map.of(AccountTools.CUSTOMER_ID, customerId, AccountTools.PAYEE_LABELS, labels))
                     .call()
                     .content();
             if (answer == null || answer.isBlank()) {
@@ -57,20 +74,20 @@ public class AssistantService {
             }
             log.info("Assistant question answered: customerId={}, questionLength={}, ms={}",
                     customerId, question.length(), (System.nanoTime() - start) / 1_000_000);
-            return answer;
+            return labels.detokenize(answer);
         } catch (RuntimeException e) {
             log.warn("Assistant call failed: customerId={}, {}", customerId, describe(e));
             throw new AssistantUnavailableException(e);
         }
     }
 
-    // About one account, which must be the customer's own
+    // For the older endpoint, which receives a full account number: it must be the customer's own, and
+    // only its type is passed on
     public String askAboutAccount(Long customerId, String accountNumber, String question) {
-        if (!accountTools.isOwnAccount(customerId, accountNumber)) {
-            throw new AccountNotFoundException("Account not found.");
-        }
-        String last4 = accountNumber.substring(Math.max(0, accountNumber.length() - 4));
-        return ask(customerId, "About my account ending in " + last4 + ": " + question);
+        String type = accountTools.getOwnAccountType(customerId, accountNumber)
+                .orElseThrow(() -> new AccountNotFoundException("Account not found."));
+        String name = type.substring(0, 1) + type.substring(1).toLowerCase(Locale.ROOT);
+        return ask(customerId, "About my " + name + " account: " + question);
     }
 
     // The AI service's own error (e.g. a wrong key or model name) is needed to fix it. Other messages
