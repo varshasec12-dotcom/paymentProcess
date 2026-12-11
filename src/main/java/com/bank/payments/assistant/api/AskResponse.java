@@ -1,4 +1,4 @@
-package com.bank.payments.dto;
+package com.bank.payments.assistant.api;
 
 public record AskResponse(String answer) {
 }

@@ -1,5 +1,7 @@
 package com.bank.payments.exception;
 
+import com.bank.payments.assistant.exception.AssistantRateLimitException;
+import com.bank.payments.assistant.exception.AssistantUnavailableException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
@@ -54,7 +56,13 @@ public class GlobalExceptionHandler {
                 .body(new ErrorResponse(HttpStatus.FORBIDDEN.value(), ex.getMessage()));
     }
 
-    // The AI provider failed, timed out or has no API key configured
+    @ExceptionHandler(AssistantRateLimitException.class)
+    public ResponseEntity<ErrorResponse> handleAssistantRateLimit(AssistantRateLimitException ex) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(new ErrorResponse(HttpStatus.TOO_MANY_REQUESTS.value(), ex.getMessage()));
+    }
+
+    // The AI provider failed, timed out or has no API key configured, or the daily cap is reached
     @ExceptionHandler(AssistantUnavailableException.class)
     public ResponseEntity<ErrorResponse> handleAssistantUnavailable(AssistantUnavailableException ex) {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)

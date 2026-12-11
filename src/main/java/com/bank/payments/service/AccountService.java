@@ -1,5 +1,6 @@
 package com.bank.payments.service;
 
+import com.bank.payments.dto.TransferLimits;
 import com.bank.payments.exception.AccountNotFoundException;
 import com.bank.payments.exception.CoolingPeriodException;
 import com.bank.payments.exception.DuplicateAccountException;
@@ -184,28 +185,42 @@ public class AccountService {
         }
     }
 
+    // Read-only. The checks below use the same numbers, so what customers are told always
+    // matches what is enforced.
+    public TransferLimits getTransferLimits(Account account) {
+        BigDecimal sentToday = transactionService.transferredToday(account.getAccountNumber());
+        return new TransferLimits(dailyTransferLimit, sentToday,
+                dailyTransferLimit.subtract(sentToday).max(BigDecimal.ZERO),
+                coolingPeriodEnd(account), coolingPeriodLimit);
+    }
+
+    // When the cooling period after a contact change ends, or null if none is active
+    private LocalDateTime coolingPeriodEnd(Account account) {
+        LocalDateTime changedAt = account.getCustomer().getContactChangedAt();
+        if (changedAt == null) {
+            return null;
+        }
+        LocalDateTime end = changedAt.plusHours(coolingPeriodHours);
+        return LocalDateTime.now().isBefore(end) ? end : null;
+    }
+
     // The source account is locked by the caller, so two transfers from the same account
     // cannot both pass this check.
     private void checkDailyTransferLimit(Account account, BigDecimal amount) {
-        BigDecimal sentToday = transactionService.transferredToday(account.getAccountNumber());
-        if (sentToday.add(amount).compareTo(dailyTransferLimit) > 0) {
-            BigDecimal remaining = dailyTransferLimit.subtract(sentToday).max(BigDecimal.ZERO);
+        TransferLimits limits = getTransferLimits(account);
+        if (amount.compareTo(limits.remainingToday()) > 0) {
             log.warn("Transfer blocked by daily limit: account={}, amount={}, sentToday={}",
-                    account.getAccountNumber(), amount, sentToday);
+                    account.getAccountNumber(), amount, limits.sentToday());
             throw new TransferLimitExceededException("Daily transfer limit of " + dailyTransferLimit
-                    + " exceeded. You can transfer up to " + remaining + " more today.");
+                    + " exceeded. You can transfer up to " + limits.remainingToday() + " more today.");
         }
     }
 
     // After an email/phone change, large outgoing payments are blocked for a while in case
     // the change was made by someone who has taken over the customer's account.
     private void checkCoolingPeriod(Account account, BigDecimal amount) {
-        LocalDateTime changedAt = account.getCustomer().getContactChangedAt();
-        if (changedAt == null || amount.compareTo(coolingPeriodLimit) <= 0) {
-            return;
-        }
-        LocalDateTime allowedFrom = changedAt.plusHours(coolingPeriodHours);
-        if (LocalDateTime.now().isBefore(allowedFrom)) {
+        LocalDateTime allowedFrom = coolingPeriodEnd(account);
+        if (allowedFrom != null && amount.compareTo(coolingPeriodLimit) > 0) {
             log.warn("Payment blocked by cooling period: customerId={}, account={}, amount={}, allowedFrom={}",
                     account.getCustomer().getCustomerId(), account.getAccountNumber(), amount, allowedFrom);
             throw new CoolingPeriodException("Contact details were changed recently. Payments above "
