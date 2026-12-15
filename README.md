@@ -14,7 +14,7 @@ PayFlow is a personal backend development project that simulates basic banking/p
 - Deposit operations
 - Withdrawal operations
 - Transaction processing and records
-- Ask questions about your accounts in plain language (see [Ask PayFlow](#ask-payflow-ai-assistant))
+- Ask questions about your accounts in plain language (see [Your Assistant](#ask-payflow-ai-assistant))
 - REST API development
 - Business validation
 - Database persistence
