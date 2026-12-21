@@ -1,5 +1,6 @@
 package com.bank.payments.assistant.api;
 
+import com.bank.payments.assistant.service.AssistantAnswer;
 import com.bank.payments.assistant.service.AssistantService;
 import com.bank.payments.security.CustomerPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
@@ -10,6 +11,9 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Set;
 
 // Everyone, including bank staff, can only ask about their own accounts
 @RestController
@@ -33,13 +37,17 @@ public class AssistantController {
                     + "Set accountType (SAVINGS, CURRENT or SALARY) to ask about that account only; leave it out "
                     + "for all accounts. Written by AI and can be wrong. No account numbers are sent to the AI "
                     + "service: your accounts are named by type and other parties as Payee 1, Payee 2, ...; the "
-                    + "answer shows them as the masked numbers you see on the dashboard.")
+                    + "answer shows them as the masked numbers you see on the dashboard. If 4 digits in the "
+                    + "question end one of your accounts or payees but could also be something else, the AI is "
+                    + "not asked yet: the answer is \"Do you mean the account ending ••5173?\" and "
+                    + "confirmAccountDigits lists the digits. Send the question again with them in accountDigits "
+                    + "(yes) or notAccountDigits (no).")
     @ApiResponse(responseCode = "404", description = "You don't have an account of that type")
     @PostMapping("/api/assistant/ask")
     public AskResponse ask(@AuthenticationPrincipal CustomerPrincipal principal,
                            @Valid @RequestBody AskRequest request) {
-        return new AskResponse(assistantService.ask(principal.getCustomerId(), request.question(),
-                request.accountType()));
+        return response(assistantService.ask(principal.getCustomerId(), request.question(),
+                request.accountType(), digits(request.accountDigits()), digits(request.notAccountDigits())));
     }
 
     @Operation(summary = "Ask a question about one account", deprecated = true,
@@ -49,7 +57,15 @@ public class AssistantController {
     @PostMapping("/api/transactions/ask")
     public AskResponse askAboutAccount(@AuthenticationPrincipal CustomerPrincipal principal,
                                        @Valid @RequestBody AskAccountRequest request) {
-        return new AskResponse(assistantService.askAboutAccount(
-                principal.getCustomerId(), request.accountNumber(), request.question()));
+        return response(assistantService.askAboutAccount(principal.getCustomerId(), request.accountNumber(),
+                request.question(), digits(request.accountDigits()), digits(request.notAccountDigits())));
+    }
+
+    private static AskResponse response(AssistantAnswer answer) {
+        return new AskResponse(answer.text(), answer.confirmAccountDigits());
+    }
+
+    private static Set<String> digits(List<String> digits) {
+        return digits == null ? Set.of() : Set.copyOf(digits);
     }
 }

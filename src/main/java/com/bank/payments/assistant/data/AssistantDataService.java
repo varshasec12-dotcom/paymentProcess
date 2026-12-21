@@ -21,14 +21,14 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -41,10 +41,6 @@ import java.util.stream.Stream;
 public class AssistantDataService {
 
     private static final Set<AuditAction> CONTACT_CHANGES = EnumSet.of(AuditAction.EMAIL_CHANGED, AuditAction.PHONE_CHANGED);
-    // Account numbers are 12 digits (AccountService.generateAccountNumber)
-    private static final Pattern FULL_NUMBER = Pattern.compile("(?<!\\d)\\d{12}(?!\\d)");
-    // A group of exactly 4 digits that isn't part of an amount (7788.00, 7,788), a date or a time
-    private static final Pattern FOUR_DIGITS = Pattern.compile("(?<![\\d.,/:-])\\d{4}(?![\\d.,/:-])");
 
     private final AccountService accountService;
     private final TransactionService transactionService;
@@ -107,9 +103,24 @@ public class AssistantDataService {
                 .map(account -> summarize(account, rows(List.of(account), filter)
                         .filter(row -> TransactionStatus.SUCCESS.name().equals(row.status()))
                         .sorted(Comparator.comparing(Row::time).reversed())
-                        .map(row -> view(row, own, labels))
-                        .toList()))
+                        .toList(), own, labels))
                 .toList();
+    }
+
+    // All successful money to and from one payee (a label from this question), with no row limit, so
+    // the totals are complete. Throws UnknownPayeeException for a label this question didn't create.
+    public PayeeTotalsView getPayeeTotals(Long customerId, String payee, LocalDate fromDate, LocalDate toDate,
+                                          PayeeLabels labels) {
+        if (payee == null) {
+            throw new UnknownPayeeException();
+        }
+        Map<String, List<TransactionView>> byDirection = getTransactions(customerId,
+                new TransactionFilter(null, fromDate, toDate, null, null, payee), labels).stream()
+                .filter(t -> TransactionStatus.SUCCESS.name().equals(t.status()))
+                .collect(Collectors.groupingBy(TransactionView::direction));
+        List<TransactionView> in = byDirection.getOrDefault("CREDIT", List.of());
+        List<TransactionView> out = byDirection.getOrDefault("DEBIT", List.of());
+        return new PayeeTotalsView(total(in, "CREDIT"), in.size(), total(out, "DEBIT"), out.size());
     }
 
     // ---------- Limits and security ----------
@@ -147,36 +158,56 @@ public class AssistantDataService {
 
     // ---------- The question itself ----------
 
-    // Removes account digits the customer typed, before the question goes to the model:
-    // - a full account number becomes "your Savings account", a payee label, or "an account number"
-    // - 4 digits that end one of the customer's accounts become "your Savings account"
-    // - 4 digits that end an account the customer has transacted with become its payee label
-    // Other digits (amounts, dates, 4 digits that match nothing) are left as typed.
-    public String removeAccountDigits(Long customerId, String question, PayeeLabels labels) {
+    // The rules (which digits count as an account, and what they become) are in AccountReferences.
+    // Questions without digits, the usual case, skip loading the customer's accounts and transactions.
+
+    // Removes account digits the customer typed, before the question goes to the model.
+    // confirmed / denied: 4-digit groups the customer said are / are not an account number
+    public String removeAccountDigits(Long customerId, String question, PayeeLabels labels,
+                                      Set<String> confirmed, Set<String> denied) {
+        if (!hasDigits(question)) {
+            return question;
+        }
+        KnownAccounts known = knownAccounts(customerId);
+        return AccountReferences.replace(question, known.ownTypeByNumber(), known.counterparties(), labels,
+                confirmed, denied);
+    }
+
+    // 4-digit groups in the question that end one of the customer's accounts or payees but could also be
+    // something else ("What about 5173?"), so the customer should be asked. `answered` were asked already.
+    public List<String> findUnclearAccountDigits(Long customerId, String question, Set<String> answered) {
+        if (!hasDigits(question)) {
+            return List.of();
+        }
+        KnownAccounts known = knownAccounts(customerId);
+        return AccountReferences.unclearDigits(question, known.ownTypeByNumber(), known.counterparties(), answered);
+    }
+
+    // A number that looks like a mistyped account number, such as "from 12345"
+    public boolean hasWrongLengthAccountNumber(String question) {
+        return AccountReferences.hasWrongLengthNumber(question);
+    }
+
+    private static boolean hasDigits(String question) {
+        return question.chars().anyMatch(Character::isDigit);
+    }
+
+    // The customer's own accounts (number -> type) and the other accounts they have transacted with,
+    // in order of appearance. Never leaves this package.
+    private record KnownAccounts(Map<String, String> ownTypeByNumber, Set<String> counterparties) {
+    }
+
+    private KnownAccounts knownAccounts(Long customerId) {
         List<Account> own = accountService.getAccountsByCustomer(customerId);
+        Map<String, String> ownTypeByNumber = own.stream()
+                .collect(Collectors.toMap(Account::getAccountNumber, Account::getAccountType, (a, b) -> a,
+                        LinkedHashMap::new));
         Set<String> counterparties = rows(own, new TransactionFilter(null, null, null, null, null, null))
                 .map(Row::counterparty)
-                .filter(account -> account != null && ownType(own, account.getAccountNumber()) == null)
+                .filter(account -> account != null && !ownTypeByNumber.containsKey(account.getAccountNumber()))
                 .map(Account::getAccountNumber)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-
-        String result = replace(FULL_NUMBER, question, number -> {
-            String type = ownType(own, number);
-            if (type != null) {
-                return "your " + typeName(type) + " account";
-            }
-            return counterparties.contains(number) ? labels.labelFor(number) : "an account number";
-        });
-        return replace(FOUR_DIGITS, result, digits -> {
-            String type = own.stream().filter(a -> a.getAccountNumber().endsWith(digits))
-                    .map(Account::getAccountType).findFirst().orElse(null);
-            if (type != null) {
-                return "your " + typeName(type) + " account";
-            }
-            List<String> matches = counterparties.stream().filter(number -> number.endsWith(digits))
-                    .map(labels::labelFor).toList();
-            return matches.isEmpty() ? digits : String.join(" or ", matches);
-        });
+        return new KnownAccounts(ownTypeByNumber, counterparties);
     }
 
     // ---------- Building views ----------
@@ -208,7 +239,7 @@ public class AssistantDataService {
         if (row.counterparty() != null) {
             String number = row.counterparty().getAccountNumber();
             String type = ownType(own, number);
-            counterparty = type != null ? "your " + typeName(type) + " account" : labels.labelFor(number);
+            counterparty = type != null ? AccountReferences.own(type) : labels.labelFor(number);
         }
         return new TransactionView(row.time(), row.accountType(), row.type(), row.direction(), row.amount(),
                 counterparty, row.status());
@@ -234,10 +265,19 @@ public class AssistantDataService {
                 && (filter.amount() == null || filter.amount().compareTo(row.amount()) == 0);
     }
 
-    private static SpendingSummaryView summarize(Account account, List<TransactionView> transactions) {
+    // rows: one account's successful transactions, newest first
+    private static SpendingSummaryView summarize(Account account, List<Row> rows, List<Account> own,
+                                                 PayeeLabels labels) {
+        List<TransactionView> transactions = rows.stream().map(row -> view(row, own, labels)).toList();
+        List<TransactionView> betweenOwn = rows.stream()
+                .filter(row -> row.counterparty() != null && ownType(own, row.counterparty().getAccountNumber()) != null)
+                .map(row -> view(row, own, labels))
+                .toList();
         return new SpendingSummaryView(account.getAccountType(),
                 total(transactions, "CREDIT"),
                 total(transactions, "DEBIT"),
+                total(betweenOwn, "CREDIT"),
+                total(betweenOwn, "DEBIT"),
                 transactions.stream().collect(
                         Collectors.groupingBy(TransactionView::type, TreeMap::new, Collectors.counting())),
                 transactions.stream().max(Comparator.comparing(TransactionView::amount)).orElse(null));
@@ -261,12 +301,4 @@ public class AssistantDataService {
         return Character.toUpperCase(lower.charAt(0)) + lower.substring(1);
     }
 
-    private static String replace(Pattern pattern, String text, java.util.function.Function<String, String> with) {
-        Matcher matcher = pattern.matcher(text);
-        StringBuilder result = new StringBuilder();
-        while (matcher.find()) {
-            matcher.appendReplacement(result, Matcher.quoteReplacement(with.apply(matcher.group())));
-        }
-        return matcher.appendTail(result).toString();
-    }
 }

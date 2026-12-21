@@ -71,14 +71,14 @@ final class ToolSupport {
         return type;
     }
 
+    // Returns the label as the model knows it: "payee 01" -> "Payee 1"
     static String payee(String value) {
         if (isBlank(value)) {
             return null;
         }
-        if (!value.trim().matches("(?i)payee\\s*[0-9]{1,4}")) {
-            throw new BadParameterException("payee must be a label from an earlier tool result, like Payee 1.");
-        }
-        return value.trim();
+        require(value.trim().matches("(?i)payee\\s*[0-9]{1,4}"),
+                "payee must be a label from an earlier tool result, like Payee 1.");
+        return "Payee " + Integer.parseInt(value.replaceAll("\\D", ""));
     }
 
     static LocalDate date(String name, String value) {
@@ -92,16 +92,22 @@ final class ToolSupport {
         }
     }
 
-    static void checkRange(LocalDate from, LocalDate to, long maxDays) {
-        if (from == null || to == null) {
-            throw new BadParameterException("fromDate and toDate are required.");
+    // A checked date range. With both dates left out it is this month up to today, the period customers
+    // ask about most, so a model that skips the dates still gets an answer.
+    record Period(LocalDate from, LocalDate to) {
+    }
+
+    static Period period(String fromDate, String toDate, long maxDays) {
+        LocalDate from = date("fromDate", fromDate);
+        LocalDate to = date("toDate", toDate);
+        if (from == null && to == null) {
+            LocalDate today = LocalDate.now();
+            return new Period(today.withDayOfMonth(1), today);
         }
-        if (from.isAfter(to)) {
-            throw new BadParameterException("fromDate must not be after toDate.");
-        }
-        if (ChronoUnit.DAYS.between(from, to) > maxDays) {
-            throw new BadParameterException("The dates can be at most " + maxDays + " days apart.");
-        }
+        require(from != null && to != null, "Give both fromDate and toDate, or neither.");
+        require(!from.isAfter(to), "fromDate must not be after toDate.");
+        require(ChronoUnit.DAYS.between(from, to) <= maxDays, "The dates can be at most " + maxDays + " days apart.");
+        return new Period(from, to);
     }
 
     static String type(String value) {

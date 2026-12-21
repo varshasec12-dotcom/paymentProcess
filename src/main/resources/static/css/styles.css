@@ -613,6 +613,11 @@ a {
     margin: 10px 0 12px;
 }
 
+/* display: flex above would otherwise show the Yes / No buttons while they are hidden */
+.ask-suggestions[hidden] {
+    display: none;
+}
+
 .ask .btn-small:disabled {
     opacity: 0.6;
     cursor: wait;
