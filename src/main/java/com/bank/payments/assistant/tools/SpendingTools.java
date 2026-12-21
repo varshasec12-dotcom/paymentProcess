@@ -51,19 +51,25 @@ public class SpendingTools {
         });
     }
 
-    @Tool(description = "Compare money in and money out between two months, per account and in total")
+    @Tool(description = "Compare money in and money out between two months, per account and in total. "
+            + "Use this for questions like \"compare this month with last month\".")
     public String compareMonths(
-            @ToolParam(description = "First month, like 2026-10") String month1,
-            @ToolParam(description = "Second month, like 2026-11") String month2,
+            @ToolParam(required = false, description = "First month, like 2026-10; omit both months for last "
+                    + "month and this month") String month1,
+            @ToolParam(required = false, description = "Second month, like 2026-11") String month2,
+            @ToolParam(required = false, description = "SAVINGS, CURRENT or SALARY; omit for all accounts")
+            String accountType,
             ToolContext context) {
         return ToolSupport.run("compareMonths", () -> {
-            YearMonth first = month("month1", month1);
-            YearMonth second = month("month2", month2);
+            boolean defaults = month1 == null && month2 == null;
+            YearMonth first = defaults ? YearMonth.now().minusMonths(1) : month("month1", month1);
+            YearMonth second = defaults ? YearMonth.now() : month("month2", month2);
             Long customerId = ToolSupport.customerId(context);
             PayeeLabels labels = ToolSupport.payeeLabels(context);
-            List<SpendingSummaryView> a = data.getSpendingSummary(customerId, null,
+            String type = ToolSupport.accountType(accountType);
+            List<SpendingSummaryView> a = data.getSpendingSummary(customerId, type,
                     first.atDay(1), first.atEndOfMonth(), labels);
-            List<SpendingSummaryView> b = data.getSpendingSummary(customerId, null,
+            List<SpendingSummaryView> b = data.getSpendingSummary(customerId, type,
                     second.atDay(1), second.atEndOfMonth(), labels);
             if (a.isEmpty()) {
                 return "The customer has no accounts.";

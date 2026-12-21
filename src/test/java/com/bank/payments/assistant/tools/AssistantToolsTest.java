@@ -119,7 +119,7 @@ class AssistantToolsTest extends IntegrationTest {
                 transactionTools.findTransactions(null, null, null, "Payee 1", context),
                 transactionTools.getPayeeTotals("Payee 1", today, today, context),
                 spendingTools.getSpendingSummary(today, today, null, context),
-                spendingTools.compareMonths(thisMonth, thisMonth, context),
+                spendingTools.compareMonths(thisMonth, thisMonth, null, context),
                 spendingTools.getRecurringTransfers(context),
                 limitTools.getTransferLimits(context),
                 securityActivityTools.getSecurityActivity(context));
@@ -254,12 +254,19 @@ class AssistantToolsTest extends IntegrationTest {
         YearMonth previous = YearMonth.now().minusMonths(1);
         save(null, savings, "100.00", TransactionType.DEPOSIT, TransactionStatus.SUCCESS, previous.atDay(10).atTime(9, 0));
 
-        assertThat(spendingTools.compareMonths(previous.toString(), thisMonth, context)).contains(
-                "Savings account: " + previous + " money in INR 100.00, money out INR 0.00; "
-                        + thisMonth + " money in INR 0.00, money out INR 290.00; "
-                        + "change in -INR 100.00, change out +INR 290.00",
-                "All accounts: ");
-        assertThat(spendingTools.compareMonths("November", thisMonth, context))
+        String savingsLine = "Savings account: " + previous + " money in INR 100.00, money out INR 0.00; "
+                + thisMonth + " money in INR 0.00, money out INR 290.00; change in -INR 100.00, change out +INR 290.00";
+
+        assertThat(spendingTools.compareMonths(previous.toString(), thisMonth, null, context))
+                .contains(savingsLine, "Salary account: ", "All accounts: ");
+        // Leaving out both months means last month and this month
+        assertThat(spendingTools.compareMonths(null, null, null, context)).contains(savingsLine);
+        // One account only
+        assertThat(spendingTools.compareMonths(null, null, "savings", context))
+                .contains(savingsLine).doesNotContain("Salary account");
+        assertThat(spendingTools.compareMonths(null, null, "CURRENT", context))
+                .isEqualTo("You don't have a current account");
+        assertThat(spendingTools.compareMonths("November", thisMonth, null, context))
                 .isEqualTo("month1 must be a month like 2026-01.");
     }
 

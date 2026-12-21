@@ -143,6 +143,14 @@ class AssistantServiceTest {
     }
 
     @Test
+    void aToolCallWrittenAsTextIsNotShownToTheCustomer() {
+        modelAnswers("This month's spending summary:\n{\"name\": \"getSpendingSummary\", \"parameters\": "
+                + "{\"fromDate\": \"2026-12-01\", \"toDate\": \"2026-12-21\"}}");
+
+        assertThat(text(1L, "Compare this month with last month")).isEqualTo(AssistantService.NOT_ANSWERED);
+    }
+
+    @Test
     void curlyBracesInAQuestionAreJustText() {
         modelAnswers("Hello");
 

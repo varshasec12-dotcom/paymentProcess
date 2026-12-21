@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 // Answers one question: checks the limits, removes account digits from the question, lets the model
 // look up what it needs through the read-only tools, then puts the payee labels back as masked numbers.
@@ -49,6 +50,10 @@ public class AssistantService {
 
     static final String WRONG_LENGTH_ANSWER =
             "Account numbers have 12 digits. Please check the number, or use its last 4 digits.";
+    static final String NOT_ANSWERED = "Sorry, I couldn't work that out. Please try again or ask in another way.";
+    // {"name": "getSpendingSummary", "parameters": {...}} (or "arguments")
+    private static final Pattern TOOL_CALL_AS_TEXT =
+            Pattern.compile("\\{\\s*\"name\"\\s*:\\s*\"\\w+\"\\s*,\\s*\"(?:parameters|arguments)\"\\s*:");
 
     // accountType: the account the customer chose on the page (SAVINGS, CURRENT or SALARY), or null for all.
     // confirmed / denied: 4-digit groups the customer said are / are not an account, after an earlier
@@ -91,6 +96,12 @@ public class AssistantService {
                     .content();
             if (answer == null || answer.isBlank()) {
                 throw new IllegalStateException("The model returned no text");
+            }
+            // Small local models sometimes write a tool call as text instead of making it. That is not an
+            // answer, so the customer gets a short message instead of the raw call.
+            if (TOOL_CALL_AS_TEXT.matcher(answer).find()) {
+                log.info("Assistant model wrote a tool call as text: customerId={}", customerId);
+                return AssistantAnswer.of(NOT_ANSWERED);
             }
             log.info("Assistant question answered: customerId={}, questionLength={}, ms={}",
                     customerId, question.length(), (System.nanoTime() - start) / 1_000_000);
