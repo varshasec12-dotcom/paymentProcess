@@ -68,9 +68,12 @@ class AssistantEndpointTest extends IntegrationTest {
                 .andExpect(status().isOk());
     }
 
+    private MockHttpServletRequestBuilder askJson(String json) {
+        return post("/api/assistant/ask").contentType(MediaType.APPLICATION_JSON).content(json);
+    }
+
     private MockHttpServletRequestBuilder ask(String question) {
-        return post("/api/assistant/ask").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"question\": \"" + question + "\"}");
+        return askJson("{\"question\": \"" + question + "\"}");
     }
 
     @Test
@@ -84,8 +87,7 @@ class AssistantEndpointTest extends IntegrationTest {
     }
 
     private MockHttpServletRequestBuilder ask(String question, String accountType) {
-        return post("/api/assistant/ask").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"question\": \"" + question + "\", \"accountType\": \"" + accountType + "\"}");
+        return askJson("{\"question\": \"" + question + "\", \"accountType\": \"" + accountType + "\"}");
     }
 
     private void modelAnswers(String text) {
@@ -148,8 +150,41 @@ class AssistantEndpointTest extends IntegrationTest {
 
         assertThat(response).contains("\"answer\":\"Yes, you paid account ••5173. Payee 9 is unknown.\"");
 
-        assertThat(sentToModel()).contains("Did I pay account ending Payee 1 from your Savings account or Payee 1?")
+        assertThat(sentToModel()).contains("Did I pay Payee 1 from your Savings account or Payee 1?")
                 .doesNotContain("7391", "5173", "100000007391", "100000005173");
+    }
+
+    // Unclear digits: the customer is asked first, and the model only gets the question after they answer
+    @Test
+    void unclearDigitsAreAskedAboutBeforeTheModelSeesTheQuestion() throws Exception {
+        Account savings = accountRepository.save(
+                new Account(owner, "100000007391", "SAVINGS", new BigDecimal("1000.00")));
+        Customer other = createCustomer("other@example.com", "9876543211", null);
+        Account payee = accountRepository.save(new Account(other, "100000005173", "SAVINGS", BigDecimal.TEN));
+        transactionService.recordTransaction(savings, payee, new BigDecimal("250.00"), TransactionType.TRANSFER);
+
+        mockMvc.perform(ask("What about 5173?").session(session).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer").value("Do you mean the account ending ••5173?"))
+                .andExpect(jsonPath("$.confirmAccountDigits[0]").value("5173"));
+        verify(chatModel, never()).call(any(Prompt.class));
+        verify(rateLimiter, never()).acquire(any());
+
+        modelAnswers("Yes, you paid Payee 1.");
+        mockMvc.perform(askJson("{\"question\": \"What about 5173?\", \"accountDigits\": [\"5173\"]}")
+                        .session(session).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer").value("Yes, you paid account ••5173."))
+                .andExpect(jsonPath("$.confirmAccountDigits").doesNotExist());
+        assertThat(sentToModel()).contains("What about Payee 1?").doesNotContain("5173", "7391");
+    }
+
+    @Test
+    void answeredDigitsMustBeFourDigits() throws Exception {
+        for (String json : List.of("{\"question\": \"Hi\", \"accountDigits\": [\"12345\"]}",
+                "{\"question\": \"Hi\", \"notAccountDigits\": [\"abcd\"]}")) {
+            mockMvc.perform(askJson(json).session(session).with(csrf())).andExpect(status().isBadRequest());
+        }
     }
 
     @Test

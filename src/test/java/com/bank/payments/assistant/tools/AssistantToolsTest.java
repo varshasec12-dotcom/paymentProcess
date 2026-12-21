@@ -60,6 +60,8 @@ class AssistantToolsTest extends IntegrationTest {
     private Customer owner;
     private Account savings;
     private Account salary;
+    // Another customer's account, which the owner pays (Payee 1 once a tool has listed it)
+    private Account others;
     private ToolContext context;
 
     @BeforeEach
@@ -71,13 +73,25 @@ class AssistantToolsTest extends IntegrationTest {
                 new Customer("Otherfirst", "Otherlast", "other@example.com", "9876543211"));
         savings = accountRepository.save(new Account(owner, "100000007391", "SAVINGS", new BigDecimal("1000.00")));
         salary = accountRepository.save(new Account(owner, "100000008462", "SALARY", new BigDecimal("500.50")));
-        Account others = accountRepository.save(
+        others = accountRepository.save(
                 new Account(other, "100000005173", "SAVINGS", new BigDecimal("7777.77")));
         accountRepository.save(new Account(other, "100000003846", "CURRENT", new BigDecimal("6666.66")));
         transactionService.recordTransaction(savings, others, new BigDecimal("250.00"), TransactionType.TRANSFER);
         transactionService.recordTransaction(savings, salary, new BigDecimal("40.00"), TransactionType.TRANSFER);
         context = new ToolContext(Map.of(AccountTools.CUSTOMER_ID, owner.getCustomerId(),
                 AccountTools.PAYEE_LABELS, new PayeeLabels()));
+    }
+
+    private void save(Account from, Account to, String amount, TransactionType type, TransactionStatus status,
+                      LocalDateTime time) {
+        Transaction t = new Transaction();
+        t.setFromAccount(from);
+        t.setToAccount(to);
+        t.setAmount(new BigDecimal(amount));
+        t.setTransactionType(type);
+        t.setStatus(status);
+        t.setTransactionTime(time);
+        transactionRepository.save(t);
     }
 
     private String transactions(String from, String to, String accountType, String type, Integer limit) {
@@ -103,6 +117,7 @@ class AssistantToolsTest extends IntegrationTest {
                 transactions(today, today, "CURRENT", null, null),
                 transactionTools.findTransactions(today, "250", null, null, context),
                 transactionTools.findTransactions(null, null, null, "Payee 1", context),
+                transactionTools.getPayeeTotals("Payee 1", today, today, context),
                 spendingTools.getSpendingSummary(today, today, null, context),
                 spendingTools.compareMonths(thisMonth, thisMonth, context),
                 spendingTools.getRecurringTransfers(context),
@@ -164,14 +179,55 @@ class AssistantToolsTest extends IntegrationTest {
     }
 
     @Test
+    void payeeTotalsCoverEveryTransactionNotJustTheFirstTen() {
+        for (int i = 0; i < 25; i++) {
+            transactionService.recordTransaction(others, savings, new BigDecimal("1800.00"), TransactionType.TRANSFER);
+        }
+        save(savings, others, "999.00", TransactionType.TRANSFER, TransactionStatus.FAILED, LocalDateTime.now());
+        // Gives the other customer's account its label, as an earlier tool call in the question would
+        transactions(today, today, "SAVINGS", null, 1);
+
+        assertThat(transactionTools.getPayeeTotals("payee 1", today, today, context)).isEqualTo(
+                "From Payee 1: money in INR 45000.00 (25 transactions) | to Payee 1: money out INR 250.00 (1 transaction)");
+        assertThat(transactionTools.findTransactions(null, null, null, "Payee 1", context))
+                .contains("Only the newest 10 of 27 are shown.");
+    }
+
+    @Test
+    void payeeTotalsCheckTheirParameters() {
+        transactions(today, today, null, null, null);
+
+        assertThat(transactionTools.getPayeeTotals("Payee 7", today, today, context))
+                .startsWith("There is no such payee in this question.");
+        assertThat(transactionTools.getPayeeTotals("Bob", today, today, context)).startsWith("payee must be a label");
+        assertThat(transactionTools.getPayeeTotals(null, today, today, context)).isEqualTo("payee is required, like Payee 1.");
+        assertThat(transactionTools.getPayeeTotals("Payee 1", null, today, context))
+                .isEqualTo("Give both fromDate and toDate, or neither.");
+        assertThat(transactionTools.getPayeeTotals("Payee 1", "2025-01-01", "2026-01-03", context))
+                .contains("at most 366 days");
+        assertThat(transactionTools.getPayeeTotals("Payee 1", "2025-01-01", "2026-01-02", context))
+                .startsWith("From Payee 1:");
+    }
+
+    @Test
+    void leavingOutBothDatesMeansThisMonth() {
+        String firstOfMonth = LocalDate.now().withDayOfMonth(1).toString();
+
+        assertThat(spendingTools.getSpendingSummary(null, null, "SAVINGS", context))
+                .startsWith("From " + firstOfMonth + " to " + today + ":\n")
+                .contains("money out INR 290.00");
+        assertThat(transactions(null, null, "SAVINGS", null, null)).contains("money out INR 250.00");
+        transactions(today, today, null, null, null);
+        assertThat(transactionTools.getPayeeTotals("Payee 1", null, null, context))
+                .contains("money out INR 250.00 (1 transaction)");
+        // Only one of them is still a mistake
+        assertThat(spendingTools.getSpendingSummary(null, today, null, context))
+                .isEqualTo("Give both fromDate and toDate, or neither.");
+    }
+
+    @Test
     void failedTransactionIsExplained() {
-        Transaction failed = new Transaction();
-        failed.setFromAccount(savings);
-        failed.setAmount(new BigDecimal("33.00"));
-        failed.setTransactionType(TransactionType.WITHDRAW);
-        failed.setStatus(TransactionStatus.FAILED);
-        failed.setTransactionTime(LocalDateTime.now());
-        transactionRepository.save(failed);
+        save(savings, null, "33.00", TransactionType.WITHDRAW, TransactionStatus.FAILED, LocalDateTime.now());
 
         assertThat(transactionTools.findTransactions(null, "33", null, null, context))
                 .contains("| FAILED", "FAILED means the transaction did not complete.").doesNotContain("250.00");
@@ -182,7 +238,12 @@ class AssistantToolsTest extends IntegrationTest {
     @Test
     void spendingSummaryAndLimitsAreReported() {
         assertThat(spendingTools.getSpendingSummary(today, today, "SAVINGS", context))
-                .contains("Savings account: money in INR 0.00", "money out INR 290.00", "{TRANSFER=2}");
+                .contains("Savings account: money in INR 0.00", "money out INR 290.00", "{TRANSFER=2}",
+                        // The 40.00 to the Salary account is part of the 290.00, and shown on its own line
+                        "\nSavings account, of which between your own accounts: money in INR 0.00, "
+                                + "money out INR 40.00");
+        assertThat(spendingTools.getSpendingSummary(today, today, "SALARY", context))
+                .contains("Salary account, of which between your own accounts: money in INR 40.00, money out INR 0.00");
         assertThat(limitTools.getTransferLimits(context)).contains(
                 "Savings account: daily transfer limit INR 50000.00, transferred today INR 290.00, "
                         + "remaining today INR 49710.00, no cooling period");
@@ -191,13 +252,7 @@ class AssistantToolsTest extends IntegrationTest {
     @Test
     void comparesTwoMonthsPerAccountAndInTotal() {
         YearMonth previous = YearMonth.now().minusMonths(1);
-        Transaction earlier = new Transaction();
-        earlier.setToAccount(savings);
-        earlier.setAmount(new BigDecimal("100.00"));
-        earlier.setTransactionType(TransactionType.DEPOSIT);
-        earlier.setStatus(TransactionStatus.SUCCESS);
-        earlier.setTransactionTime(previous.atDay(10).atTime(9, 0));
-        transactionRepository.save(earlier);
+        save(null, savings, "100.00", TransactionType.DEPOSIT, TransactionStatus.SUCCESS, previous.atDay(10).atTime(9, 0));
 
         assertThat(spendingTools.compareMonths(previous.toString(), thisMonth, context)).contains(
                 "Savings account: " + previous + " money in INR 100.00, money out INR 0.00; "
@@ -242,7 +297,7 @@ class AssistantToolsTest extends IntegrationTest {
     @Test
     void badParametersGetAShortErrorInsteadOfFailing() {
         assertThat(transactions("yesterday", today, null, null, null)).startsWith("fromDate must be a date");
-        assertThat(transactions(null, today, null, null, null)).isEqualTo("fromDate and toDate are required.");
+        assertThat(transactions(null, today, null, null, null)).isEqualTo("Give both fromDate and toDate, or neither.");
         assertThat(transactions("2026-02-01", "2026-01-01", null, null, null))
                 .isEqualTo("fromDate must not be after toDate.");
         assertThat(transactions("2026-01-01", "2026-04-03", null, null, null)).startsWith("No ");

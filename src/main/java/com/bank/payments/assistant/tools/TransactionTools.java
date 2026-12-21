@@ -1,6 +1,7 @@
 package com.bank.payments.assistant.tools;
 
 import com.bank.payments.assistant.data.AssistantDataService;
+import com.bank.payments.assistant.data.PayeeTotalsView;
 import com.bank.payments.assistant.data.TransactionFilter;
 import com.bank.payments.assistant.data.TransactionView;
 import org.springframework.ai.chat.model.ToolContext;
@@ -31,22 +32,22 @@ public class TransactionTools {
     @Tool(description = "List the customer's transactions between two dates, newest first. Other parties are "
             + "shown as Payee 1, Payee 2, ... For totals use getSpendingSummary instead of adding these up.")
     public String getTransactions(
-            @ToolParam(description = "First day, like 2026-01-01") String fromDate,
-            @ToolParam(description = "Last day, like 2026-01-31, at most 92 days after fromDate") String toDate,
+            @ToolParam(required = false, description = "First day, like 2026-01-01; omit both dates for this month")
+            String fromDate,
+            @ToolParam(required = false, description = "Last day, like 2026-01-31, at most 92 days after fromDate")
+            String toDate,
             @ToolParam(required = false, description = "SAVINGS, CURRENT or SALARY; omit for all accounts")
             String accountType,
             @ToolParam(required = false, description = "DEPOSIT, WITHDRAW or TRANSFER; omit for all") String type,
             @ToolParam(required = false, description = "How many to return, 1 to 50, default 20") Integer limit,
             ToolContext context) {
         return ToolSupport.run("getTransactions", () -> {
-            LocalDate from = ToolSupport.date("fromDate", fromDate);
-            LocalDate to = ToolSupport.date("toDate", toDate);
-            ToolSupport.checkRange(from, to, MAX_RANGE_DAYS);
+            ToolSupport.Period period = ToolSupport.period(fromDate, toDate, MAX_RANGE_DAYS);
             int max = limit == null ? DEFAULT_LIMIT : limit;
             ToolSupport.require(max >= 1 && max <= MAX_LIMIT, "limit must be between 1 and " + MAX_LIMIT + ".");
             return list(data.getTransactions(ToolSupport.customerId(context), new TransactionFilter(
-                    ToolSupport.accountType(accountType), from, to, ToolSupport.type(type), null, null),
-                    ToolSupport.payeeLabels(context)), max);
+                    ToolSupport.accountType(accountType), period.from(), period.to(), ToolSupport.type(type), null,
+                    null), ToolSupport.payeeLabels(context)), max);
         });
     }
 
@@ -67,6 +68,34 @@ public class TransactionTools {
                     ToolSupport.payeeLabels(context));
             return list(found, MAX_FOUND) + explanation(found.stream().limit(MAX_FOUND).toList());
         });
+    }
+
+    @Tool(description = "Total money from and to one payee between two dates, across all accounts, with the "
+            + "number of transactions behind each total. Successful transactions only. Use this instead of "
+            + "adding up findTransactions results, which shows at most 10.")
+    public String getPayeeTotals(
+            @ToolParam(description = "A payee label from an earlier tool result or the question, like Payee 1")
+            String payee,
+            @ToolParam(required = false, description = "First day, like 2026-01-01; omit both dates for this month")
+            String fromDate,
+            @ToolParam(required = false, description = "Last day, like 2026-12-31, at most 366 days after fromDate")
+            String toDate,
+            ToolContext context) {
+        return ToolSupport.run("getPayeeTotals", () -> {
+            String label = ToolSupport.payee(payee);
+            ToolSupport.require(label != null, "payee is required, like Payee 1.");
+            ToolSupport.Period period = ToolSupport.period(fromDate, toDate, SpendingTools.MAX_RANGE_DAYS);
+            PayeeTotalsView totals = data.getPayeeTotals(ToolSupport.customerId(context), label, period.from(),
+                    period.to(), ToolSupport.payeeLabels(context));
+            return "From " + label + ": money in " + ToolSupport.money(totals.moneyIn()) + count(totals.countIn())
+                    + " | to " + label + ": money out " + ToolSupport.money(totals.moneyOut())
+                    + count(totals.countOut());
+        });
+    }
+
+    // " (25 transactions)", " (1 transaction)"
+    private static String count(long n) {
+        return " (" + n + (n == 1 ? " transaction)" : " transactions)");
     }
 
     private static String list(List<TransactionView> transactions, int max) {

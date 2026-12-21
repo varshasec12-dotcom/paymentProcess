@@ -93,9 +93,14 @@ logged-in customer's questions:
   labels stay on the server, and the answer shows each payee as the masked number from the dashboard
   ("account ••7788").
 - Account numbers typed into the question are replaced before it is sent: the last 4 digits of the customer's own
-  account become its type, those of an account they have used become its payee label, and a full 12-digit number
-  is always removed. Other text, amounts and dates are sent as typed, so customers should not put personal
-  details in their question.
+  account become its type, those of an account they have used become its payee label (when an account word such
+  as "account", "ending" or "from" comes first), and a full 12-digit number is always removed. Years ("in 2026")
+  and amounts ("Rs 5000") are left alone. Other text, amounts and dates are sent as typed, so customers should not
+  put personal details in their question.
+- When 4 digits match one of the customer's accounts or payees but nothing says whether they are one
+  ("What about 5173?"), the assistant asks "Do you mean the account ending ••5173?" with Yes / No buttons
+  before anything is sent to the AI service. A number that looks like a mistyped account number (for example
+  "from 12345") gets "Account numbers have 12 digits" instead. Neither counts against the limits.
 - Questions, tool results and answers are never logged.
 - Limits: 10 questions per customer per hour, and 500 per day for the whole app.
 

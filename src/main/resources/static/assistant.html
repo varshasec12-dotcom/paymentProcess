@@ -48,6 +48,11 @@
                 <button type="button" class="btn-small" data-question="How much did I spend this month?">Spent this month</button>
             </div>
             <div id="askAnswer" class="message info" role="status" hidden></div>
+            <!-- Shown when the answer asks "Do you mean the account ending ••5173?" -->
+            <div class="ask-suggestions" id="askConfirm" hidden>
+                <button type="button" class="btn-primary" id="askConfirmYes">Yes, it's that account</button>
+                <button type="button" class="btn-small" id="askConfirmNo">No, it's something else</button>
+            </div>
             <p class="hint" id="askHint">Answers are written by AI. Please check important numbers against your
                 transaction list. Never enter passwords or personal details here.</p>
         </form>

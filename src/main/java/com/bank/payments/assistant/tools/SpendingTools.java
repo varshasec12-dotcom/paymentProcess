@@ -19,7 +19,8 @@ import java.util.stream.Collectors;
 @Component
 public class SpendingTools {
 
-    private static final int MAX_RANGE_DAYS = 366;
+    // Totals, not rows, so a longer range than getTransactions. Also used by getPayeeTotals.
+    static final int MAX_RANGE_DAYS = 366;
 
     private final AssistantDataService data;
 
@@ -28,21 +29,25 @@ public class SpendingTools {
     }
 
     @Tool(description = "Money in, money out, number of transactions by type and the largest transaction "
-            + "per account between two dates. Successful transactions only.")
+            + "per account between two dates. Successful transactions only. Money in and out include transfers "
+            + "between the customer's own accounts, which are also shown on a separate line.")
     public String getSpendingSummary(
-            @ToolParam(description = "First day, like 2026-01-01") String fromDate,
-            @ToolParam(description = "Last day, like 2026-01-31, at most 366 days after fromDate") String toDate,
+            @ToolParam(required = false, description = "First day, like 2026-01-01; omit both dates for this month")
+            String fromDate,
+            @ToolParam(required = false, description = "Last day, like 2026-01-31, at most 366 days after fromDate")
+            String toDate,
             @ToolParam(required = false, description = "SAVINGS, CURRENT or SALARY; omit for all accounts")
             String accountType,
             ToolContext context) {
         return ToolSupport.run("getSpendingSummary", () -> {
-            LocalDate from = ToolSupport.date("fromDate", fromDate);
-            LocalDate to = ToolSupport.date("toDate", toDate);
-            ToolSupport.checkRange(from, to, MAX_RANGE_DAYS);
+            ToolSupport.Period period = ToolSupport.period(fromDate, toDate, MAX_RANGE_DAYS);
             List<SpendingSummaryView> summaries = data.getSpendingSummary(ToolSupport.customerId(context),
-                    ToolSupport.accountType(accountType), from, to, ToolSupport.payeeLabels(context));
+                    ToolSupport.accountType(accountType), period.from(), period.to(),
+                    ToolSupport.payeeLabels(context));
+            // The period first, so the model knows which dates it got when it left them out
             return summaries.isEmpty() ? "The customer has no accounts."
-                    : summaries.stream().map(SpendingTools::text).collect(Collectors.joining("\n"));
+                    : summaries.stream().map(SpendingTools::text).collect(Collectors.joining("\n",
+                            "From " + period.from() + " to " + period.to() + ":\n", ""));
         });
     }
 
@@ -118,11 +123,16 @@ public class SpendingTools {
         return (amount.signum() >= 0 ? "+" : "-") + ToolSupport.money(amount.abs());
     }
 
+    // Two lines per account: the totals, then the part of them that moved between the customer's own
+    // accounts, so "money received" can leave it out
     private static String text(SpendingSummaryView s) {
-        return ToolSupport.account(s.accountType())
+        String account = ToolSupport.account(s.accountType());
+        return account
                 + ": money in " + ToolSupport.money(s.moneyIn())
                 + ", money out " + ToolSupport.money(s.moneyOut())
                 + ", transactions " + s.countByType()
-                + (s.largest() == null ? "" : ", largest: " + TransactionTools.line(s.largest()));
+                + (s.largest() == null ? "" : ", largest: " + TransactionTools.line(s.largest()))
+                + "\n" + account + ", of which between your own accounts: money in "
+                + ToolSupport.money(s.ownTransfersIn()) + ", money out " + ToolSupport.money(s.ownTransfersOut());
     }
 }

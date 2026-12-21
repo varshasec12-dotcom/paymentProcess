@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Component
@@ -49,7 +50,16 @@ public class AccountTools {
         return data.getOwnAccountType(customerId, accountNumber);
     }
 
-    public String removeAccountDigits(Long customerId, String question, PayeeLabels labels) {
-        return data.removeAccountDigits(customerId, question, labels);
+    public String removeAccountDigits(Long customerId, String question, PayeeLabels labels,
+                                      Set<String> confirmed, Set<String> denied) {
+        return data.removeAccountDigits(customerId, question, labels, confirmed, denied);
+    }
+
+    public boolean hasWrongLengthAccountNumber(String question) {
+        return data.hasWrongLengthAccountNumber(question);
+    }
+
+    public List<String> findUnclearAccountDigits(Long customerId, String question, Set<String> answered) {
+        return data.findUnclearAccountDigits(customerId, question, answered);
     }
 }
